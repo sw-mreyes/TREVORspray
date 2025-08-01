@@ -5,6 +5,7 @@ from .util import *
 from contextlib import suppress
 from urllib.parse import urlparse, urlunparse
 from pathlib import Path
+from datetime import datetime
 
 log = logging.getLogger("trevorspray.discovery")
 
@@ -31,12 +32,25 @@ class DomainDiscovery:
         self._onedrive_tenantnames = None
         self.tenantnames = []
 
+    @property
+    def loot_dir(self):
+        return self.trevor.home / "loot"
+
+    @property
+    def loot_prefix(self):
+        # timestamp = datetime.now().strftime('%Y%m%dT%H%M%S')
+        # TODO: what do we think about timestamps here
+        return f"{self.domain}"
+
+    def loot_file(self, name):
+        return self.loot_dir / f"{self.loot_prefix}_{name}"
+
     def recon(self):
-        self.printjson(self.mxrecords())
-        self.printjson(self.txtrecords())
+        self.lootjson(self.mxrecords(), "mxrecords")
+        self.lootjson(self.txtrecords(), "txtrecords")
 
         openid_configuration = self.openid_configuration()
-        self.printjson(openid_configuration)
+        self.lootjson(openid_configuration, "openid_configuration")
         authorization_endpoint = openid_configuration.get("authorization_endpoint", "")
         uuid_regex = re.compile(
             r"[0-9a-f]{8}\b-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-\b[0-9a-f]{12}"
@@ -45,27 +59,31 @@ class DomainDiscovery:
         if matches:
             log.success(f'Tenant ID: "{matches[0]}"')
 
-        self.printjson(self.getuserrealm())
-        self.printjson(self.autodiscover())
-        self.owa()
+        self.lootjson(self.getuserrealm(),'userrealm')
+        self.lootjson(self.autodiscover(),'autodiscover')
+        self.lootjson(self.owa(),'owa')
+        
 
         msoldomains = self.msoldomains()
         if msoldomains:
             self.printjson(msoldomains)
-            loot_dir = self.trevor.home / "loot"
-            loot_file = loot_dir / f"recon_{self.domain}_other_tenant_domains.txt"
+            loot_file = self.loot_dir / f"recon_{self.domain}_other_tenant_domains.txt"
             update_file(loot_file, msoldomains)
             log.info(f"Wrote {len(msoldomains):,} domains to {loot_file}")
-            
+
             if self.trevor.options.export_tenants:
-                filtered_domains = [d for d in msoldomains if 'onmicrosoft.com' not in d.lower()]
+                filtered_domains = [
+                    d for d in msoldomains if "onmicrosoft.com" not in d.lower()
+                ]
                 export_file = Path(self.trevor.options.export_tenants)
                 export_file.parent.mkdir(parents=True, exist_ok=True)
-                with open(export_file, 'w') as f:
+                with open(export_file, "w") as f:
                     for domain in filtered_domains:
                         f.write(f"{domain}\n")
-                log.success(f"Exported {len(filtered_domains)} domains to {export_file}")
-        
+                log.success(
+                    f"Exported {len(filtered_domains)} domains to {export_file}"
+                )
+
         self.onedrive_tenantnames()
 
     @staticmethod
@@ -74,6 +92,19 @@ class DomainDiscovery:
             log.success(f"\n{highlight_json(j)}")
         else:
             log.warn("No results.")
+
+    # TODO: this is kind of hacky. clean this up
+    def lootjson(self, data, title: str):
+        self.printjson(data)
+        if data:
+            loot_file = self.loot_file(f"{title}.json")
+            with open(loot_file, "w") as outf:
+                if type(data) in [dict, list, set, tuple]:
+                    data = json.dumps(data, indent=4)
+                else:
+                    log.warning(f"unexpected data type in lootjson: {type(data)}")
+                outf.write(data)
+            log.info(f"Saved {title} to {loot_file}")
 
     def openid_configuration(self):
         if self._openid_configuration is None:
@@ -215,6 +246,7 @@ class DomainDiscovery:
                     )
             self._onedrive_tenantnames = list(set(self._onedrive_tenantnames))
 
+        self.lootjson(self._onedrive_tenantnames,'onedrive_tenantnames')
         return self._onedrive_tenantnames
 
     def owa(self):
