@@ -4,6 +4,7 @@ import sys
 import logging
 from copy import copy
 from pathlib import Path
+from datetime import datetime
 
 ### PRETTY COLORS ###
 
@@ -107,7 +108,7 @@ addLoggingLevel("VERBOSE", 15)
 ### LOG TO STDOUT AND FILE ###
 
 log_dir = Path.home() / ".trevorspray"
-log_file = log_dir / "trevorspray.log"
+log_file = log_dir / f"{datetime.now().strftime('%Y%m%dT%H%M%S-%Z')}_trevorspray.log"
 log_dir.mkdir(exist_ok=True)
 
 console_handler = logging.StreamHandler(sys.stdout)
